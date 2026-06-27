@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RGX 50</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  collection,
+  getDocs,
+  setDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+import {
+  getFunctions,
+  httpsCallable
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_AUTH_DOMAIN",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_BUCKET",
+  messagingSenderId: "YOUR_SENDER",
+  appId: "YOUR_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const functions = getFunctions(app);
+
+let currentUser = null;
+let userData = null;
+
+const joinSecure = httpsCallable(functions, "joinMatchSecure");
+const declareWinnerSecure = httpsCallable(functions, "declareWinnerSecure");
+
+window.showTab = (t)=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.add("hidden"));
+  document.getElementById(t).classList.remove("hidden");
+};
+
+// 🔐 SIGNUP
+window.signup = async ()=>{
+  const cred = await createUserWithEmailAndPassword(
+    auth,
+    email.value,
+    password.value
+  );
+
+  await setDoc(doc(db,"users",cred.user.uid),{
+    uid: cred.user.uid,
+    name: name.value,
+    wallet: { depositBalance: 0, winningBalance: 0 },
+    totalMatches: 0,
+    totalKills: 0,
+    totalWins: 0
+  });
+};
+
+// 🔐 LOGIN
+window.login = ()=>{
+  signInWithEmailAndPassword(auth,email.value,password.value);
+};
+
+window.logout = ()=>signOut(auth);
+
+// 👤 LOAD USER
+async function loadUser(uid){
+  const s = await getDoc(doc(db,"users",uid));
+  userData = s.data();
+
+  profileName.innerText = userData.name;
+  walletDeposit.innerText = userData.wallet.depositBalance;
+  walletWinning.innerText = userData.wallet.winningBalance;
+}
+
+// 🎮 LOAD TOURNAMENTS
+async function loadTournaments(){
+  const box = tournamentList;
+  box.innerHTML = "";
+
+  const snap = await getDocs(collection(db,"tournaments"));
+
+  snap.forEach(tdoc=>{
+    const t = tdoc.data();
+
+    const div = document.createElement("div");
+    div.className = "bg-gray-900 border border-purple-600 p-3 rounded mb-3";
+
+    div.innerHTML = `
+      <h3 class="text-purple-400 font-bold">RGX 50 | ${t.gameName}</h3>
+      <p>${t.matchType} | ₹${t.entryFee}</p>
+      <p>${t.joinedCount}/${t.totalSlots}</p>
+
+      ${
+        t.status==="completed"
+        ? `<p class="text-green-400">Winner: ${t.winnerId}</p>`
+        : `<button onclick="joinMatch('${tdoc.id}')"
+            class="bg-purple-600 w-full mt-2 py-2 rounded">
+            JOIN SECURE
+           </button>`
+      }
+    `;
+    box.appendChild(div);
+  });
+}
+
+// 🔐 SECURE JOIN (NO userId FROM CLIENT)
+window.joinMatch = async (tournamentId)=>{
+  try {
+    const res = await joinSecure({ tournamentId });
+
+    alert(res.data.message);
+    await loadUser(currentUser.uid);
+    await loadTournaments();
+
+  } catch(e){
+    alert(e.message);
+  }
+};
+
+// AUTH STATE
+onAuthStateChanged(auth, async (u)=>{
+  if(u){
+    currentUser = u;
+
+    authBox.classList.add("hidden");
+    appBox.classList.remove("hidden");
+
+    await loadUser(u.uid);
+    await loadTournaments();
+    showTab("home");
+
+  } else {
+    authBox.classList.remove("hidden");
+    appBox.classList.add("hidden");
+  }
+});
+
+</script>
+</head>
+
+<body class="bg-black text-white">
+
+<!-- LOGIN -->
+<div id="authBox" class="h-screen flex items-center justify-center">
+  <div class="bg-gray-900 p-6 rounded-xl border border-purple-600 w-[90%] max-w-md">
+
+    <h1 class="text-center text-3xl text-purple-400 font-bold">RGX 50</h1>
+
+    <input id="name" class="w-full p-2 mt-3 text-black" placeholder="Name"/>
+    <input id="email" class="w-full p-2 mt-2 text-black" placeholder="Email"/>
+    <input id="password" type="password" class="w-full p-2 mt-2 text-black" placeholder="Password"/>
+
+    <button onclick="signup()" class="bg-purple-600 w-full mt-3 p-2 rounded">Signup</button>
+    <button onclick="login()" class="bg-green-600 w-full mt-2 p-2 rounded">Login</button>
+
+  </div>
+</div>
+
+<!-- APP -->
+<div id="appBox" class="hidden">
+
+  <div class="flex justify-around bg-gray-900 p-2">
+    <button onclick="showTab('home')">Home</button>
+    <button onclick="showTab('wallet')">Wallet</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <div id="home" class="tab p-3">
+    <div id="tournamentList"></div>
+  </div>
+
+  <div id="wallet" class="tab hidden p-3">
+    Deposit: ₹<span id="walletDeposit"></span><br/>
+    Winning: ₹<span id="walletWinning"></span>
+  </div>
+
+</div>
+
+</body>
+</html>
